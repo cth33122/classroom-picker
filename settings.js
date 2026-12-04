@@ -186,10 +186,9 @@ function renderSettings(){  const s=state.settings,historyOptions=HISTORY_RULE_O
 <select data-setting="historyRule">${historyOptions.map(([v,l])=>`<option value="${v}" ${s.historyRule===v?'selected':''}>${l}</option>`).join('')}</select>\
 </div>\
 <div class="field">\
-<label>当天允许重复点名</label>\
-<select data-setting="sameDayRepeat">\
-<option value="block" ${s.sameDayRepeat!=='allow'?'selected':''}>不允许（当天已点过的学生不再出现）</option>\
-<option value="allow" ${s.sameDayRepeat==='allow'?'selected':''}>允许（同一天可以再次被点到）</option>\
+<label>点名冷却时间</label>\
+<select data-setting="repeatCooldownDays">\
+${REPEAT_COOLDOWN_CHOICES.map(n=>`<option value="${n}" ${repeatCooldownDays(s)===n?'selected':''}>${REPEAT_COOLDOWN_LABELS[n]}</option>`).join('')}\
 </select>\
 </div>\
 </div>\

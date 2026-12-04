@@ -150,7 +150,15 @@ button { font:inherit; cursor:pointer; }.primary,.secondary,.danger { min-height
 /* 座位表 */
 .seat-panel-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin-bottom:8px; }
 .seat-panel-head h3 { margin:0; }
-.seat-chart { --seat-sep:2px; --seat-gap:4px; display:flex; flex-direction:column; gap:4px; min-height:0; overflow:auto; }
+/* 座位选人：长按座位表开启；开启后点座位上的姓名直接点名（不再进详情页） */
+.seat-pick-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0 0 8px; padding:6px 6px 6px 10px; border:1px solid var(--teal); border-radius:7px; background:var(--mint); color:var(--teal); font-size:13px; font-weight:700; }
+.seat-pick-bar[hidden] { display:none; }
+.seat-pick-bar button { flex:0 0 auto; min-height:30px; padding:4px 10px; font-size:12px; background:#fff; }
+.seat-panel.seat-pick-mode { border-color:var(--teal); box-shadow:0 0 0 2px rgba(15,118,110,.12); }
+.seat-chart.seat-pick-mode { cursor:pointer; }
+.seat-chart.seat-pick-mode .seat[data-seat] { cursor:pointer; }
+.seat-chart.seat-pick-mode .seat[data-seat]:not(.seat-vacant):not(.seat-cand):not(.seat-sel) { border-color:var(--teal); }
+.seat-chart { --seat-sep:2px; --seat-gap:4px; display:flex; flex-direction:column; gap:4px; min-height:0; overflow:auto; -webkit-touch-callout:none; user-select:none; }
 .seat-podium-row { display:grid; align-items:stretch; gap:var(--seat-gap,4px); }
 .seat-podium { display:flex; align-items:center; justify-content:center; min-height:34px; padding:3px 8px; border:1px solid var(--mint); border-radius:5px; background:var(--mint); color:var(--teal); font-size:12px; font-weight:700; letter-spacing:4px; }
 .seat-row { display:grid; gap:var(--seat-gap,4px); align-items:stretch; }

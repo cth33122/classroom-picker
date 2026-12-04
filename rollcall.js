@@ -26,10 +26,11 @@ async function markSelectedAbsent(){
   state.selectedCandidate=null;state.candidates=[];renderRollcall();toast('已撤销本次点名并标记今日缺席');
 }
 
-// 设置保存后：已经生成过候选、且尚未选中学生时，立即按新参数重抽一次
+// 设置保存后：已经生成过候选、且尚未选中学生时，立即按新参数重抽一次；
+// 其它情况也重绘一次点名页，让座位表下划线（点名冷却）等跟着新设置更新。
 function refreshCandidatesAfterSettings(){
-  if(state.selectedCandidate||!state.candidates.length)return;
-  recommend();
+  if(!state.selectedCandidate&&state.candidates.length){recommend();return;}
+  if(typeof renderRollcall==='function')renderRollcall();
 }
 
 // 候选卡排版：2 人竖排大卡（上头像下姓名）；1 人在座位表展开时用横排（省纵向高度）；
@@ -116,6 +117,81 @@ function refitCandidateAvatars(){
 window.addEventListener('resize',()=>{requestAnimationFrame(refitCandidateAvatars);});
 window.addEventListener('orientationchange',()=>{setTimeout(refitCandidateAvatars,120);});
 
+// 座位选人：座位表展开时，长按座位表开启；开启后点座位上的学生直接点名（不再进详情页）。
+// 再长按一次、点提示条上的“退出”、收起座位表或换班都会关闭。
+const SEAT_PICK_LONG_PRESS_MS=600;
+let seatPickTimer=null,seatPickOrigin=null,seatPickSuppress=false,seatPickSuppressTimer=null;
+
+function setSeatPickMode(on,opts){
+  const next=Boolean(on);
+  if(state.seatPickMode===next)return;
+  state.seatPickMode=next;
+  const panel=$('#view-rollcall .seat-panel');
+  if(panel)panel.classList.toggle('seat-pick-mode',next);
+  const chart=$('#seatChartRoll');
+  if(chart)chart.classList.toggle('seat-pick-mode',next);
+  const bar=$('#seatPickBar');
+  if(bar)bar.hidden=!next;
+  if(!(opts&&opts.silent))toast(next?'座位选人已开启：点座位上的姓名直接点名（再长按座位表退出）':'已退出座位选人');
+}
+
+async function pickSeatStudent(seatId){
+  const seat=typeof seatById==='function'?seatById(seatId):null;
+  const stu=typeof studentOfSeat==='function'?studentOfSeat(seat):null;
+  if(!stu){toast('这个座位还没有安排学生');return;}
+  const who=stu.displayName||stu.name;
+  if(stu.noCall){toast(`${who} 已标记为“不参与点名”，先恢复再点`);return;}
+  if(state.selectedCandidate){toast('先撤销当前点名，再选另一位同学');return;}
+  const cooldown=repeatCooldownDays(state.settings);
+  if(cooldown>0&&typeof calledWithinCooldown==='function'&&calledWithinCooldown(stu.id,state.settings)){
+    toast(cooldown===1?`${who} 今天已经点过名了`:`${who} 在 ${cooldown} 天冷却时间内已经点过名了`);
+    return;
+  }
+  const absent=(state.absences||[]).some(a=>a.studentId===stu.id&&a.date===localDate());
+  if(absent){toast(`${who} 今天已标记缺席`);return;}
+  setSeatPickMode(false,{silent:true});
+  try{await selectStudent(stu.id);}catch(err){toast('点名失败：'+((err&&err.message)||'未知错误'));}
+}
+
+function bindSeatPickLongPress(){
+  const chart=$('#seatChartRoll');
+  if(!chart||chart.dataset.seatPickBound)return;
+  chart.dataset.seatPickBound='1';
+  chart.title='长按座位表可开启“座位选人”';
+  chart.classList.toggle('seat-pick-mode',Boolean(state.seatPickMode));
+  const cancel=()=>{
+    if(seatPickTimer){clearTimeout(seatPickTimer);seatPickTimer=null;}
+    seatPickOrigin=null;
+  };
+  chart.addEventListener('pointerdown',e=>{
+    if(e.pointerType==='mouse'&&e.button!==0)return;
+    if(e.isPrimary===false)return;
+    cancel();
+    seatPickOrigin={x:e.clientX,y:e.clientY};
+    seatPickTimer=setTimeout(()=>{
+      seatPickTimer=null;seatPickOrigin=null;
+      seatPickSuppress=true;
+      if(seatPickSuppressTimer)clearTimeout(seatPickSuppressTimer);
+      seatPickSuppressTimer=setTimeout(()=>{seatPickSuppress=false;seatPickSuppressTimer=null;},500);
+      setSeatPickMode(!state.seatPickMode);
+      try{if(navigator.vibrate)navigator.vibrate(15);}catch(err){}
+    },SEAT_PICK_LONG_PRESS_MS);
+  });
+  chart.addEventListener('pointermove',e=>{
+    if(!seatPickOrigin)return;
+    if(Math.abs(e.clientX-seatPickOrigin.x)>10||Math.abs(e.clientY-seatPickOrigin.y)>10)cancel();
+  });
+  ['pointerup','pointercancel','pointerleave'].forEach(type=>chart.addEventListener(type,cancel));
+  // 长按之后浏览器还会补一次 click：在图表捕获阶段吞掉，避免误开详情/误点名
+  chart.addEventListener('click',e=>{
+    if(!seatPickSuppress)return;
+    seatPickSuppress=false;
+    if(seatPickSuppressTimer){clearTimeout(seatPickSuppressTimer);seatPickSuppressTimer=null;}
+    e.preventDefault();e.stopPropagation();
+  },true);
+  chart.addEventListener('contextmenu',e=>{e.preventDefault();});   // 长按只用来开/关座位选人，不弹系统菜单
+}
+
 function renderRollcall(){
   // 当前班级的座位表尚未加载时，先异步取一次再重绘
   if(state.currentClass&&state.seatClass!==state.currentClass&&!state.seatLoading){
@@ -123,6 +199,7 @@ function renderRollcall(){
     loadSeatLayout().then(()=>{state.seatLoading=false;renderRollcall();}).catch(()=>{state.seatLoading=false;});
   }
   const inClass=state.students.filter(s=>s.className===state.currentClass),rankMap=averageRankMap(inClass);
+  const cooldown=repeatCooldownDays(state.settings);
   // 本班一场成绩都没有（例如只导了名册）：不再按分数分层，提示一句免得误会
   const noScores=inClass.length>0&&[...rankMap.values()].every(v=>v===null);
   // 候选是生成时的快照，标签等实时状态一律回查当前学生数据；已标记“不参与点名”的从列表里去掉
@@ -132,7 +209,8 @@ function renderRollcall(){
   // 座位表：无人入座时折叠成一条提示；有人入座时可以点“座位表”标题收起/展开，收起后候选头像自动放大
   const seatedCount=state.seatLayout?state.seatLayout.seats.filter(s=>s.studentId).length:0;
   const seatCollapsed=Boolean(state.seatCollapsed);
-  const seatPanel=seatedCount>0?`<div class="panel seat-panel${seatCollapsed?' is-collapsed':''}">\
+  const seatPick=Boolean(state.seatPickMode)&&!seatCollapsed;
+  const seatPanel=seatedCount>0?`<div class="panel seat-panel${seatCollapsed?' is-collapsed':''}${seatPick?' seat-pick-mode':''}">\
 <div class="seat-panel-head">\
 <h3 class="seat-panel-title" id="seatPanelToggle" title="${seatCollapsed?'点击展开座位表':'点击收起座位表'}">座位表 <span class="seat-caret" aria-hidden="true">${seatCollapsed?'▸':'▾'}</span></h3>\
 <div class="seat-panel-actions">\
@@ -144,6 +222,7 @@ function renderRollcall(){
 <button class="secondary seat-edit-btn" id="editSeatBtn">编辑座位</button>\
 </div>\
 </div>\
+${seatCollapsed?'':'<div class="seat-pick-bar" id="seatPickBar"'+(!seatPick?' hidden':'')+'><span>座位选人：点座位上的姓名直接点名</span><button type="button" class="secondary" id="seatPickExit">退出</button></div>'}\
 ${seatCollapsed?'<p class="hint">座位表已收起，候选头像已放大；点上面的“座位表”即可展开。</p>':seatChartHtml(seatFitCtxFor('roll'))}\
 </div>`:`<div class="panel seat-panel seat-panel-collapsed">\
 <div class="seat-panel-head">\
@@ -215,7 +294,7 @@ ${seatedCount>0?'':'<div class="rollcall-gap"></div>'}\
 <h3 class="with-help">${state.selectedCandidate?'本次点名':'本次候选'} ${panelHelpBtn('rollcall.rules','点名规则的说明')}</h3>\
 <button type="button" class="secondary rollcall-stats-btn" id="rollcallStatsBtn" title="看点名统计、点名时间与点名层次统计">点名统计</button>\
 </div>\
-${candidateArea}${!state.selectedCandidate&&visible.length===0&&state.currentClass?`<p class="hint">${String(state.settings.sameDayRepeat)==='allow'?'当天已点名的学生也可以再次进入候选。':'当天已点名的学生不会再次进入候选。'}标记为“不参与点名”的学生不会进入候选。</p>`:''}${state.selectedCandidate?'<div class="selected-actions"><button class="danger change-student" id="markSelectedAbsent">缺席</button><button class="secondary change-student" id="undoCallBtn">撤销</button></div>':''}</div>\
+${candidateArea}${!state.selectedCandidate&&visible.length===0&&state.currentClass?`<p class="hint">${cooldown<=0?'点名冷却已关闭：当天已点名的学生也可以再次进入候选。':cooldown===1?'当天已点名的学生不会再次进入候选。':`近 ${cooldown} 天内点过名的学生不会再次进入候选。`}标记为“不参与点名”的学生不会进入候选。</p>`:''}${state.selectedCandidate?'<div class="selected-actions"><button class="danger change-student" id="markSelectedAbsent">缺席</button><button class="secondary change-student" id="undoCallBtn">撤销</button></div>':''}</div>\
 </div>\
 <div class="panel hero rollcall-actions">\
 <div class="rollcall-actions-head">\
@@ -236,11 +315,17 @@ ${noScores?'<p class="hint">本班还没有成绩，三档层次都按同权随�
   const seatToggle=$('#seatPanelToggle');
   if(seatToggle)seatToggle.onclick=()=>{
     state.seatCollapsed=!state.seatCollapsed;
+    if(state.seatCollapsed)state.seatPickMode=false;   // 收起座位表就退出座位选人
     DB.put('meta',{id:'seatCollapsed',value:state.seatCollapsed}).catch(()=>{});
     renderRollcall();
   };
   $('#editSeatBtn').onclick=()=>openSeatEditor();
-  $$('#view-rollcall [data-seat]').forEach(b=>b.onclick=()=>openStudentDetailFromSeat(b.dataset.seat));
+  $$('#view-rollcall [data-seat]').forEach(b=>b.onclick=()=>{
+    if(state.seatPickMode){pickSeatStudent(b.dataset.seat);return;}
+    openStudentDetailFromSeat(b.dataset.seat);
+  });
+  bindSeatPickLongPress();
+  $('#seatPickExit')?.addEventListener('click',()=>setSeatPickMode(false));
   const seatColorSel=$('#seatColorMode');
   if(seatColorSel){
     seatColorSel.value=seatColorModeValue();
@@ -317,10 +402,11 @@ async function undoSelectedCall(){
 // 原来“点名规则介绍”占的那一行，现在放「点名统计」入口（进统计页）
 registerPanelHelp('rollcall.rules','点名规则介绍',
   () => {
-    const allowRepeat=String(state.settings.sameDayRepeat)==='allow';
+    const cooldown=repeatCooldownDays(state.settings);
     return `<p><strong>近期点名次数</strong>：统计该生${historyRuleWindow(state.settings.historyRule)}的点名条数，与设置页“近期点名次数统计规则”一致（当前：${historyRuleLabel(state.settings.historyRule)}）。</p>\
 <p><strong>抽中权重</strong>：近期被点得越多，抽中权重越低；<strong>近期没有被点到的学生抽中权重会升高</strong>，因此更容易被抽到。特别关注的学生不受“越点越低”的衰减影响，除非手动取消关注。</p>\
-<p><strong>当天重复点名</strong>：${allowRepeat?'允许 —— 当天已点过的学生仍可再次进入候选。':'不允许 —— 当天已点过的学生不再进入候选。'}</p>\
+<p><strong>点名冷却时间</strong>：${cooldown<=0?'已关闭（0 天）——当天已点过的学生仍可再次进入候选。':cooldown===1?'1 天（当天不重复）——当天点过名的学生不再进入候选。':`${cooldown} 天——近 ${cooldown} 天内点过名的学生不再进入候选。`}</p>\
 <p><strong>其他</strong>：标记为“不参与点名”的学生不会进入候选；成绩靠后的学生（范围见设置页）在近期零次点名时还会获得额外加权。</p>\
-<p><strong>没有成绩时</strong>：如果本班一场成绩都还没有（例如只导入了名册），三档层次都按“同权随机”抽取，不按分数分层，其余规则同上。</p>`;
+<p><strong>没有成绩时</strong>：如果本班一场成绩都还没有（例如只导入了名册），三档层次都按“同权随机”抽取，不按分数分层，其余规则同上。</p>\
+<p><strong>座位选人</strong>：座位表展开时，长按座位表约 0.6 秒开启“座位选人”；点座位上的姓名直接点名（不再跳详情页），再长按座位表或点提示条“退出”即可关闭。</p>`;
   });

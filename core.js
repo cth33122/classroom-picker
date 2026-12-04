@@ -1,6 +1,6 @@
 // 共享状态与通用工具：state/$/$$、考试与成绩的读取换算
 
-const state={view:'rollcall',students:[],history:[],absences:[],exams:[],examResults:[],settings:{},candidates:[],selectedCandidate:null,currentClass:'',difficulty:3,source:'',pendingImport:null,studentSort:'score-desc',studentDetail:null,studentDetailFrom:'',studentListScroll:0,gradeAnalysisOpen:false,gradeAnalysisFromDetail:'',classAnalysisOpen:false,classAnalysisFromDetail:'',classAnalysisExamId:'',statsMode:'timeline',historyStudentId:'',studentCurrentExamId:'',studentPreviousExamId:'',scoreChartMode:'rate',photos:{},seatCollapsed:false,classBatches:[]};
+const state={view:'rollcall',students:[],history:[],absences:[],exams:[],examResults:[],settings:{},candidates:[],selectedCandidate:null,currentClass:'',difficulty:3,source:'',pendingImport:null,studentSort:'score-desc',studentDetail:null,studentDetailFrom:'',studentListScroll:0,gradeAnalysisOpen:false,gradeAnalysisFromDetail:'',classAnalysisOpen:false,classAnalysisFromDetail:'',classAnalysisExamId:'',statsMode:'timeline',historyStudentId:'',studentCurrentExamId:'',studentPreviousExamId:'',scoreChartMode:'rate',photos:{},seatCollapsed:false,seatPickMode:false,classBatches:[]};
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 // 点名三档（对应 state.difficulty 1/2/3）：按钮、结果卡、点名记录、学生详情、层次饼图共用这一份文案。
 // 下标 0 空着，方便直接用 difficulty 当索引。数值不变，只换显示名。
@@ -27,7 +27,7 @@ function relativeCallTime(at){const stamp=Date.parse(at);if(!Number.isFinite(sta
 function localDayKey(value){const d=value instanceof Date?value:new Date(value);if(Number.isNaN(d.getTime()))return '';return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 
 // 该生今天是否已经被点过名（座位表下划线标识用）
-function calledToday(studentId){if(!studentId)return false;const today=localDayKey(new Date());return state.history.some(h=>h.studentId===studentId&&localDayKey(h.at)===today);}
+// “点名冷却时间内”判断在 algorithm.js（calledWithinCooldown），按设置里的 repeatCooldownDays 算。
 
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
@@ -81,7 +81,7 @@ function nameHtml(student,text){
 
 function classes(){return [...new Set(state.students.map(s=>normalizeClassName(s.className)).filter(c=>c&&c!=='未分班'))].sort();}
 // 切换班级并记住选择，刷新后仍停留在该班级
-function setCurrentClass(value){state.currentClass=normalizeClassName(value);state.seatClass='';state.seatLayout=null;DB.put('meta',{id:'currentClass',value:state.currentClass}).catch(()=>{});}
+function setCurrentClass(value){state.currentClass=normalizeClassName(value);state.seatClass='';state.seatLayout=null;state.seatPickMode=false;DB.put('meta',{id:'currentClass',value:state.currentClass}).catch(()=>{});}
 
 function orderedExams(){return [...state.exams].sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.importedAt).localeCompare(String(a.importedAt)));}
 

@@ -90,7 +90,7 @@ function seatCellHtml(seat,stats,extraStyle,extraClass,chartId,ctx,colorMode){
   if(stu&&state.selectedCandidate===stu.id)classes.push('seat-sel');
   if(stu&&stu.focus)classes.push('seat-focus');
   if(stu&&stu.noCall)classes.push('seat-nocall');
-  if(stu&&calledToday(stu.id))classes.push('seat-called');
+  if(stu&&calledWithinCooldown(stu.id))classes.push('seat-called');
   const color=stu?seatColorFor(stu,stats,seatColorModeValue(colorMode)):'';
   if(color)classes.push('seat-tinted');
   const shown=seatTextForSeat(chartId&&document.getElementById?document.getElementById(chartId):null,state.seatLayout,seat,ctx||seatFitCtxFor('roll'));

@@ -1,7 +1,7 @@
 // 点名算法配置：层次区间使用班级位次分位数，不使用成绩率。
 const ALGORITHM_DEFAULTS = {
-  configVersion: 5, candidateCount: 4,
-  recentDecay: 0.58, recoveryPerCall: 0.12, focusBoost: 1.65, basisExamCount: 3, historyRule: 'twoMonths', sameDayRepeat: 'block', lowScorePercentile: 0.60, zeroRecentBoost: 1.5, shortcutClasses: [],
+  configVersion: 6, candidateCount: 4,
+  recentDecay: 0.58, recoveryPerCall: 0.12, focusBoost: 1.65, basisExamCount: 3, historyRule: 'twoMonths', repeatCooldownDays: 1, lowScorePercentile: 0.60, zeroRecentBoost: 1.5, shortcutClasses: [],
   // 段排名参照池：这些班“不参与段排名”（一般是平时不一起考、只在期中期末加入的重点班）
   poolExclude: [],
   // 班级分析的分段参数（百分数：15 = 段前 15%），阈值在“设置 → 班级分析”或班级分析页顶部改
@@ -22,6 +22,34 @@ function normalizeCandidateCount(value) {
   return CANDIDATE_CHOICES.find(a => n <= a) || CANDIDATE_CHOICES[CANDIDATE_CHOICES.length - 1];
 }
 const HISTORY_RULE_DAYS = { week:7, twoWeeks:14, month:30, twoMonths:60, threeMonths:90, halfYear:182 };
+// 点名冷却时间：0 天＝不限制；1 天＝当天不重复；2/3 天＝近 2/3 个自然日内点过名的不再进候选。
+const REPEAT_COOLDOWN_CHOICES = [0,1,2,3];
+const REPEAT_COOLDOWN_LABELS = {
+  0: '0天（不限制）',
+  1: '1天（当天不重复点名）',
+  2: '2天内不重复点名',
+  3: '3天内不重复点名'
+};
+// value 为空/非法时：有旧设置 sameDayRepeat 就按它迁移（allow→0 天，其它→1 天），否则默认 1 天
+function normalizeRepeatCooldownDays(value,legacySameDayRepeat){
+  const n=Number(value);
+  if(value!==undefined&&value!==null&&String(value).trim()!==''&&REPEAT_COOLDOWN_CHOICES.includes(n))return n;
+  if(legacySameDayRepeat!==undefined)return String(legacySameDayRepeat)==='allow'?0:1;
+  return 1;
+}
+function repeatCooldownDays(config){
+  const c=config||{};
+  return normalizeRepeatCooldownDays(c.repeatCooldownDays,c.sameDayRepeat);
+}
+// 这位学生是否还在“点名冷却时间”内（按自然日算，含当天；0 天永远返回 false）
+function calledWithinCooldown(studentId,config,history){
+  if(!studentId)return false;
+  const days=repeatCooldownDays(config||(typeof state!=='undefined'?state.settings:null));
+  if(days<=0)return false;
+  const cutoff=localDayKey(new Date(Date.now()-(days-1)*86400000));
+  const rows=history||((typeof state!=='undefined'&&state.history)||[]);
+  return rows.some(h=>h&&h.studentId===studentId&&localDayKey(h.at)>=cutoff);
+}
 function historyRuleLabel(rule) { const found = HISTORY_RULE_OPTIONS.find(([value]) => value === String(rule)); return found ? found[1] : '近2月'; }
 function historyRuleWindow(rule) {
   const value = String(rule || 'twoMonths');
@@ -35,6 +63,8 @@ function mergeConfig(saved) {
   if (Number(source.configVersion || 0) < 4 && Number(source.candidateCount) === 3) source = { ...source, candidateCount: 4 };
   // v4 → v5：候选人数改成只能选 1/2/4（下拉），历史遗留的其它数值统一向上取到允许值
   if (Number(source.configVersion || 0) < 5) source = { ...source, candidateCount: normalizeCandidateCount(source.candidateCount) };
+  // v5 → v6：把“当天允许重复点名”（sameDayRepeat）换成“点名冷却时间”天数
+  if(Number(source.configVersion || 0) < 6) source = { ...source, repeatCooldownDays: normalizeRepeatCooldownDays(source.repeatCooldownDays, source.sameDayRepeat) };
   const savedDifficulty = source.difficulty || {};
   const difficulty = {};
   [1, 2, 3].forEach(key => {
@@ -45,7 +75,7 @@ function mergeConfig(saved) {
     const safeMax=Number.isFinite(max)?Math.max(safeMin,Math.min(1,max)):fallback.maxPercentile;
     difficulty[key] = { minPercentile:safeMin, maxPercentile:safeMax };
   });
-  const next = { ...ALGORITHM_DEFAULTS, ...source, configVersion: 5, difficulty };
+  const next = { ...ALGORITHM_DEFAULTS, ...source, configVersion: 6, difficulty };
   delete next.historyWindow; // 早期版本的“最近点名统计窗口”，已无任何作用
   const numeric=(value,fallback)=>Number.isFinite(Number(value))?Number(value):fallback;
   next.candidateCount=normalizeCandidateCount(numeric(next.candidateCount,ALGORITHM_DEFAULTS.candidateCount));
@@ -61,7 +91,8 @@ function mergeConfig(saved) {
     .map(v => normalizeClassName(v))
     .filter((v, i, a) => v && a.indexOf(v) === i);
   next.historyRule = ['calls20','calls30','calls50','week','twoWeeks','month','twoMonths','threeMonths','halfYear','all'].includes(String(next.historyRule)) ? String(next.historyRule) : 'twoMonths';
-  next.sameDayRepeat = String(next.sameDayRepeat) === 'allow' ? 'allow' : 'block';
+  next.repeatCooldownDays = normalizeRepeatCooldownDays(next.repeatCooldownDays, next.sameDayRepeat);
+  delete next.sameDayRepeat;
   // 班级分析：段前/段后百分比各自 2–50，且两者之和不超过 90（中间段要留一点）
   next.classTopPct = Math.max(2, Math.min(50, numeric(next.classTopPct, ALGORITHM_DEFAULTS.classTopPct)));
   next.classBottomPct = Math.max(2, Math.min(50, numeric(next.classBottomPct, ALGORITHM_DEFAULTS.classBottomPct)));
@@ -124,11 +155,14 @@ function weightedSample(scored, count) {
 }
 function chooseCandidates(students, history, absences, config) {
   const absent = new Set(absences.filter(x => x.date === localDate()).map(x => x.studentId));
-// 规则：标记“不参与点名”的学生始终不进入候选；当天点过的学生默认不再进入候选，可在设置页改为允许。
-  const today = localDate();
-  const calledToday = new Set(history.filter(x => x.studentId && timestampLocalDate(x.at) === today).map(x => x.studentId));
-  const allowSameDayRepeat = String(config.sameDayRepeat) === 'allow';
-  const available = rankedPool(students.filter(s => !absent.has(s.id) && !s.noCall && (allowSameDayRepeat || !calledToday.has(s.id))));
+  // 规则：“不参与点名”的学生始终不进候选；处于点名冷却时间内的学生也不进候选。
+  // 冷却按自然日算：1 天＝当天不重复；2/3 天＝含当天在内近 2/3 个自然日点过名的不再出现；0 天＝不限制。
+  const cooldownDays = repeatCooldownDays(config);
+  const cooldownCutoff = cooldownDays > 0 ? localDayKey(new Date(Date.now() - (cooldownDays - 1) * 86400000)) : '';
+  const recentlyCalled = cooldownDays > 0
+    ? new Set(history.filter(x => x.studentId && localDayKey(x.at) >= cooldownCutoff).map(x => x.studentId))
+    : new Set();
+  const available = rankedPool(students.filter(s => !absent.has(s.id) && !s.noCall && !recentlyCalled.has(s.id)));
   // 本班一场成绩都没有时（例如刚导入名册），位次百分位没有意义：
   // 这时不再按“百分位”截取，全班同权进入候选，只保留上面这些排除与权重规则。
   const hasRank = available.some(s => rankValue(s) !== null);
@@ -144,10 +178,5 @@ function chooseCandidates(students, history, absences, config) {
     item.score = recommendationScore(item.student, history, config);
   });
   return weightedSample(scored, Math.min(config.candidateCount, scored.length));
-}
-function timestampLocalDate(value) {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return '';
-  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 }
 // 注意：localDate() 定义在 core.js（本文件不再重复定义，避免两份实现只有后加载的生效）
