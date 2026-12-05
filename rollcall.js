@@ -121,6 +121,7 @@ window.addEventListener('orientationchange',()=>{setTimeout(refitCandidateAvatar
 // 再长按一次、点提示条上的“退出”、收起座位表或换班都会关闭。
 const SEAT_PICK_LONG_PRESS_MS=600;
 let seatPickTimer=null,seatPickOrigin=null,seatPickSuppress=false,seatPickSuppressTimer=null;
+let seatPicking=false;   // 一次点选还没写完历史时，挡住连点
 
 function setSeatPickMode(on,opts){
   const next=Boolean(on);
@@ -136,12 +137,12 @@ function setSeatPickMode(on,opts){
 }
 
 async function pickSeatStudent(seatId){
+  if(seatPicking)return;
   const seat=typeof seatById==='function'?seatById(seatId):null;
   const stu=typeof studentOfSeat==='function'?studentOfSeat(seat):null;
   if(!stu){toast('这个座位还没有安排学生');return;}
   const who=stu.displayName||stu.name;
   if(stu.noCall){toast(`${who} 已标记为“不参与点名”，先恢复再点`);return;}
-  if(state.selectedCandidate){toast('先撤销当前点名，再选另一位同学');return;}
   const cooldown=repeatCooldownDays(state.settings);
   if(cooldown>0&&typeof calledWithinCooldown==='function'&&calledWithinCooldown(stu.id,state.settings)){
     toast(cooldown===1?`${who} 今天已经点过名了`:`${who} 在 ${cooldown} 天冷却时间内已经点过名了`);
@@ -149,8 +150,12 @@ async function pickSeatStudent(seatId){
   }
   const absent=(state.absences||[]).some(a=>a.studentId===stu.id&&a.date===localDate());
   if(absent){toast(`${who} 今天已标记缺席`);return;}
-  setSeatPickMode(false,{silent:true});
-  try{await selectStudent(stu.id);}catch(err){toast('点名失败：'+((err&&err.message)||'未知错误'));}
+  // 保持“座位选人”开启：点完一位可以继续点下一位；每次点各写一条点名记录，
+  // 页面上“本次点名”卡显示最近点到的那位（撤销也只撤最近一条）。
+  seatPicking=true;
+  try{await selectStudent(stu.id);}
+  catch(err){toast('点名失败：'+((err&&err.message)||'未知错误'));}
+  finally{seatPicking=false;}
 }
 
 function bindSeatPickLongPress(){
