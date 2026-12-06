@@ -133,6 +133,12 @@ function setSeatPickMode(on,opts){
   if(chart)chart.classList.toggle('seat-pick-mode',next);
   const bar=$('#seatPickBar');
   if(bar)bar.hidden=!next;
+  // 座位选人时收起底部“学困/中等/优秀”三个按钮，把空间让给座位表；退出后恢复
+  const actions=$('#rollcallActions');
+  if(actions)actions.hidden=next;
+  const raf=fn=>{if(typeof requestAnimationFrame==='function')requestAnimationFrame(fn);else fn();};
+  if(typeof refitSeats==='function')raf(refitSeats);
+  if(typeof refitCandidateAvatars==='function')raf(refitCandidateAvatars);
   if(!(opts&&opts.silent))toast(next?'座位选人已开启：点座位上的姓名直接点名（再长按座位表退出）':'已退出座位选人');
 }
 
@@ -301,7 +307,7 @@ ${seatedCount>0?'':'<div class="rollcall-gap"></div>'}\
 </div>\
 ${candidateArea}${!state.selectedCandidate&&visible.length===0&&state.currentClass?`<p class="hint">${cooldown<=0?'点名冷却已关闭：当天已点名的学生也可以再次进入候选。':cooldown===1?'当天已点名的学生不会再次进入候选。':`近 ${cooldown} 天内点过名的学生不会再次进入候选。`}标记为“不参与点名”的学生不会进入候选。</p>`:''}${state.selectedCandidate?'<div class="selected-actions"><button class="danger change-student" id="markSelectedAbsent">缺席</button><button class="secondary change-student" id="undoCallBtn">撤销</button></div>':''}</div>\
 </div>\
-<div class="panel hero rollcall-actions">\
+<div class="panel hero rollcall-actions" id="rollcallActions"${seatPick?' hidden':''}>\
 <div class="rollcall-actions-head">\
 <div class="class-name">${inClass.length?`本班 ${inClass.length} 人`:'还没有学生资料'}</div>\
 <div class="question">${state.selectedCandidate?'单击层次按钮继续点名':'选择层次后生成候选'}</div>\

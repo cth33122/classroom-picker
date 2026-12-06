@@ -140,6 +140,7 @@ button { font:inherit; cursor:pointer; }.primary,.secondary,.danger { min-height
 .seat-panel-collapsed .seat-panel-head { margin-bottom:0; }
 .rollcall-gap { flex:1 1 auto; min-height:0; }
 .rollcall-actions { position:sticky; bottom:0; z-index:6; margin:auto 0 0; padding:8px 12px; border-left:0; border-right:0; border-bottom:0; box-shadow:0 -6px 18px rgba(22,48,43,.10); }
+.rollcall-actions[hidden] { display:none; }
 .rollcall-actions-head { display:flex; align-items:baseline; justify-content:center; flex-wrap:wrap; gap:4px 10px; }
 .rollcall-actions .class-name { font-size:13px; }
 .rollcall-actions .question { margin:0; font-size:14px; font-weight:600; color:var(--muted); }
